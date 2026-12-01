@@ -10,7 +10,7 @@ from l5kit.configs import load_config_data
 from l5kit.data import LocalDataManager
 from l5kit.evaluation import write_pred_csv
 
-from data import LazyAgentDataset, history_vector, images_to_float
+from data import LazyAgentDataset, agent_to_world_offsets, history_vector, images_to_float
 from model import LyftMultiModel
 
 DEFAULT_DATA_ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
@@ -70,7 +70,7 @@ def main():
     if device.type != "cuda":
         amp_dtype = None
 
-    coords_all, confs_all, timestamps, agent_ids = [], [], [], []
+    coords_all, confs_all, timestamps, agent_ids, world_from_agent = [], [], [], [], []
 
     with torch.no_grad():
         for data in tqdm(test_loader):
@@ -83,13 +83,19 @@ def main():
             confs_all.append(confidences.float().cpu().numpy())
             timestamps.append(data["timestamp"].numpy())
             agent_ids.append(data["track_id"].numpy())
+            world_from_agent.append(data["world_from_agent"].numpy())
+
+    # The model predicts in the agent frame, but l5kit's ground truth (and so the
+    # competition scorer) is world-frame offsets from the centroid:
+    # export_zarr_to_csv -> transform_points(target_positions, world_from_agent) - centroid.
+    coords = agent_to_world_offsets(np.concatenate(coords_all), np.concatenate(world_from_agent))
 
     os.makedirs(os.path.dirname(args.out), exist_ok=True)
     write_pred_csv(
         args.out,
         timestamps=np.concatenate(timestamps),
         track_ids=np.concatenate(agent_ids),
-        coords=np.concatenate(coords_all),
+        coords=coords,
         confs=np.concatenate(confs_all),
     )
     print(f"wrote submission to {args.out}", flush=True)
