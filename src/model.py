@@ -48,11 +48,35 @@ class LyftMultiModel(nn.Module):
         num_targets = 2 * self.future_len
         self.num_preds = num_targets * num_modes
         self.num_modes = num_modes
+        self.uses_history = bool(cfg["model_params"].get("vector_history", False))
 
         self.backbone = build_backbone(architecture, in_channels, self.num_preds + num_modes, pretrained)
+        if self.uses_history:
+            # Kinematic-history fusion: the raster encodes past motion at 0.5 m/px,
+            # so feed the exact past positions/yaws/availabilities/extent through a
+            # small MLP and concatenate with the CNN features. The head stays linear,
+            # so the only change against the baseline is the extra input.
+            features = self.backbone.fc.in_features
+            self.backbone.fc = nn.Identity()
+            in_vec = 4 * (history_num_frames + 1) + 3
+            self.history_mlp = nn.Sequential(
+                nn.BatchNorm1d(in_vec),
+                nn.Linear(in_vec, 128),
+                nn.ReLU(),
+                nn.Linear(128, 128),
+                nn.ReLU(),
+            )
+            self.head = nn.Linear(features + 128, self.num_preds + num_modes)
 
-    def forward(self, x: torch.Tensor):
-        out = self.backbone(x)
+    def forward(self, x: torch.Tensor, history: torch.Tensor = None):
+        if self.uses_history:
+            if history is None:
+                raise ValueError("model was built with vector_history=True; pass history")
+            feats = self.backbone(x)
+            hist = self.history_mlp(history.float())
+            out = self.head(torch.cat([feats, hist.to(feats.dtype)], dim=1))
+        else:
+            out = self.backbone(x)
         bs = out.shape[0]
         pred, confidences = torch.split(out, self.num_preds, dim=1)
         pred = pred.view(bs, self.num_modes, self.future_len, 2)

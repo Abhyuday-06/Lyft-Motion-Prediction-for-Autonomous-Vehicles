@@ -22,6 +22,9 @@ from torch.utils.data import Dataset
 
 MIN_FRAME_HISTORY = 10
 MIN_FRAME_FUTURE = 1
+# Exact agent-frame kinematics that get_frame() already computes; shipped next to
+# the raster for the optional kinematic-history branch (see model.LyftMultiModel).
+HISTORY_KEYS = ("history_positions", "history_yaws", "history_availabilities", "extent")
 
 
 def images_to_float(images):
@@ -29,6 +32,33 @@ def images_to_float(images):
     if images.dtype == torch.uint8:
         return images.float().div_(255.0)
     return images
+
+
+def history_vector(batch):
+    """Flatten a batch's past positions/yaws/availabilities/extent to (B, 4*(H+1)+3).
+
+    Positions and yaws of unavailable frames are zeroed so that padding never
+    leaks into the features.
+    """
+    avail = batch["history_availabilities"].float()
+    parts = [
+        batch["history_positions"].float() * avail[..., None],
+        batch["history_yaws"].float() * avail[..., None],
+        avail,
+        batch["extent"].float(),
+    ]
+    bs = avail.shape[0]
+    return torch.cat([p.reshape(bs, -1) for p in parts], dim=1)
+
+
+def agent_to_world_offsets(coords, world_from_agent):
+    """Rotate agent-frame predictions (N, M, T, 2) into world-frame offsets from the centroid.
+
+    Equals l5kit's ground-truth export, ``transform_points(p, world_from_agent) - centroid``,
+    because the translation part of ``world_from_agent`` is the agent centroid.
+    """
+    rot = np.asarray(world_from_agent)[:, :2, :2]
+    return np.einsum("nij,nmtj->nmti", rot, np.asarray(coords))
 
 
 def agents_indices_cache_path(cache_dir, zarr_key, threshold, min_history, min_future):
@@ -181,9 +211,13 @@ class LazyAgentDataset(Dataset):
             "target_positions": data["target_positions"],
             "target_availabilities": data["target_availabilities"],
         }
+        for key in HISTORY_KEYS:
+            out[key] = np.asarray(data[key], dtype=np.float32)
         if self.with_ids:
             out["timestamp"] = data["timestamp"]
             out["track_id"] = data["track_id"]
+            out["world_from_agent"] = data["world_from_agent"]
+            out["centroid"] = data["centroid"]
         return out
 
     def __getstate__(self):

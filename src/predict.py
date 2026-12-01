@@ -10,7 +10,7 @@ from l5kit.configs import load_config_data
 from l5kit.data import LocalDataManager
 from l5kit.evaluation import write_pred_csv
 
-from data import LazyAgentDataset, images_to_float
+from data import LazyAgentDataset, history_vector, images_to_float
 from model import LyftMultiModel
 
 DEFAULT_DATA_ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
@@ -76,8 +76,9 @@ def main():
         for data in tqdm(test_loader):
             inputs = images_to_float(data["image"].to(device, non_blocking=True))
             inputs = inputs.to(memory_format=torch.channels_last)
+            history = history_vector(data).to(device) if model.uses_history else None
             with torch.autocast("cuda", dtype=amp_dtype, enabled=amp_dtype is not None):
-                pred, confidences = model(inputs)
+                pred, confidences = model(inputs, history)
             coords_all.append(pred.float().cpu().numpy())
             confs_all.append(confidences.float().cpu().numpy())
             timestamps.append(data["timestamp"].numpy())

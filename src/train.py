@@ -10,7 +10,7 @@ from tqdm import tqdm
 
 from l5kit.configs import load_config_data
 
-from data import LazyAgentDataset, images_to_float
+from data import LazyAgentDataset, history_vector, images_to_float
 from model import LyftMultiModel, pytorch_neg_multi_log_likelihood_batch
 
 DEFAULT_DATA_ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
@@ -63,7 +63,8 @@ def forward_batch(model, data, device):
     inputs = images_to_float(inputs).to(memory_format=torch.channels_last)
     targets = data["target_positions"].to(device, non_blocking=True)
     avails = data["target_availabilities"].to(device, non_blocking=True)
-    pred, confidences = model(inputs)
+    history = history_vector(data).to(device, non_blocking=True) if model.uses_history else None
+    pred, confidences = model(inputs, history)
     loss = pytorch_neg_multi_log_likelihood_batch(targets, pred, confidences, avails)
     return loss
 
@@ -103,6 +104,8 @@ def main():
     parser.add_argument("--raster-size", type=int, default=None)
     parser.add_argument("--history-frames", type=int, default=None)
     parser.add_argument("--arch", default=None)
+    parser.add_argument("--vector-history", action="store_true",
+                        help="fuse exact past positions/yaws/extent with the raster features")
     parser.add_argument("--no-pretrained", action="store_true")
     parser.add_argument("--prefetch", type=int, default=2)
     args = parser.parse_args()
@@ -122,6 +125,8 @@ def main():
         cfg["model_params"]["history_num_frames"] = args.history_frames
     if args.arch is not None:
         cfg["model_params"]["model_architecture"] = args.arch
+    if args.vector_history:
+        cfg["model_params"]["vector_history"] = True
 
     train_dataset, train_loader = build_loader(
         cfg, data_root, "train_data_loader", args.num_workers, prefetch=args.prefetch
@@ -184,8 +189,10 @@ def main():
                 "history": history,
                 "cfg": cfg,
             },
-            path,
+            path + ".tmp",
         )
+        # Write-then-rename so a kill or laptop sleep mid-save cannot corrupt _last.pt.
+        os.replace(path + ".tmp", path)
 
     train_iter = iter(train_loader)
     losses = []
