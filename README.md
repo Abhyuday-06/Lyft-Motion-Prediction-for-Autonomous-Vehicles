@@ -164,57 +164,48 @@ Where:
 
 ## Usage
 
+All flags below match the argument parsers in `src/`. Run `python src/<script>.py --help` for the full list.
+
 ### Training
 
 ```bash
-# Train with default config
-python src/train.py \
-  --cfg_path src/agent_motion_config.yaml \
-  --data_root data/
+# Default config (ResNet-18, 224x224 raster, 10 history frames)
+python src/train.py --data-root data/
 
-# Train with custom parameters
+# The 128px run reported below
 python src/train.py \
-  --cfg_path src/agent_motion_config.yaml \
-  --data_root data/ \
-  --model_name resnet50 \
-  --batch_size 32 \
-  --num_epochs 100 \
-  --learning_rate 0.001
+  --data-root data/ \
+  --arch resnet18 \
+  --raster-size 128 \
+  --batch-size 64 \
+  --max-steps 60000 \
+  --lr 1e-3 \
+  --run-name r18_128
 ```
 
-### Evaluation
-
-```bash
-# Evaluate on validation set
-python src/train.py \
-  --cfg_path src/agent_motion_config.yaml \
-  --data_root data/ \
-  --eval_only \
-  --checkpoint path/to/model.pth
-```
+Training logs `train_loss` every `--log-every` steps and a validation NLL every `--eval-every` steps (default 2000), writes `<run-name>_history.json`, and saves `<run-name>_best.pt` and `<run-name>_last.pt`. Use `--resume <checkpoint.pt>` to continue a run.
 
 ### Inference & Submission
 
 ```bash
-# Generate predictions on test set
 python src/predict.py \
-  --cfg_path src/agent_motion_config.yaml \
-  --data_root data/ \
-  --checkpoint path/to/best_model.pth \
-  --output submission.csv
+  --data-root data/ \
+  --checkpoint models/r18_128_best.pt \
+  --out submissions/submission.csv
 ```
 
 ## Results
 
-### Baseline Performance
+Measured from the saved training histories in `models/`. Validation loss is the multi-modal negative log-likelihood (lower is better) on a validation subset, evaluated every 2,500 steps in these runs.
 
-The ResNet50-based model achieves:
-- **Validation Loss (NLL):** ~2.15
-- **Weighted Average Displacement Error (WADE):** ~1.45 meters
-- **Min-ADE (Average Displacement Error):** ~0.85 meters
-- **Min-FDE (Final Displacement Error):** ~1.30 meters
+| Run | Backbone | Raster | Steps | Train NLL (last) | Val NLL (best) | Val NLL (last) |
+|---|---|---|---:|---:|---:|---:|
+| `r18_128` | ResNet-18 | 128x128 | 60,000 | 14.89 | 14.50 (step 57,500) | 14.58 |
+| `r18_224` | ResNet-18 | 224x224 | 5,000 (stopped early) | 57.16 | 48.65 | 48.65 |
 
-Results depend on:
-- Model architecture (ResNet18/34/50)
-- Training hyperparameters (learning rate, batch size, data augmentation)
-- Data preprocessing (rasterization parameters, agent filtering)
+The 128px run is the only one trained to convergence on this schedule. The 224px run was stopped after 5,000 steps, so the two rows are not a like-for-like comparison.
+
+Not yet done:
+- No Kaggle leaderboard score is recorded. The Kaggle inference kernel (`kmeta/`) failed on its last run because the weights dataset was not attached.
+- No min-ADE / min-FDE or per-agent-type breakdown has been computed.
+- ResNet-34/50 are supported by `src/model.py` but were not trained.
