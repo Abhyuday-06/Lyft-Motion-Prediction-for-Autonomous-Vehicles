@@ -54,5 +54,19 @@ class AgentToWorldOffsetsTest(unittest.TestCase):
                 np.testing.assert_allclose(got[i, j], want, atol=1e-4)
 
 
+class ChoppedAgentIndicesTest(unittest.TestCase):
+    def test_picks_offset_frame_and_skips_short_scenes(self):
+        from evaluate import chopped_agent_indices
+
+        # 3 scenes: frames [0,5), [5,7), [7,12); frame f holds agents [2f, 2f+2).
+        scenes = np.array([[0, 5], [5, 7], [7, 12]])
+        frames = np.array([[2 * f, 2 * f + 2] for f in range(12)])
+        got = chopped_agent_indices(scenes, frames, frame_offset=3)
+        # scene 0 -> frame 3 -> agents 6,7; scene 1 too short; scene 2 -> frame 10 -> 20,21
+        np.testing.assert_array_equal(got, [6, 7, 20, 21])
+        self.assertEqual(got.dtype, np.int64)
+        self.assertEqual(len(chopped_agent_indices(scenes, frames, frame_offset=5)), 0)
+
+
 if __name__ == "__main__":
     unittest.main()

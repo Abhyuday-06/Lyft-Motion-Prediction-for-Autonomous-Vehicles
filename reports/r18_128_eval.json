@@ -1,0 +1,18 @@
+{
+ "checkpoint": "E:\\Programming\\Lyft-motion-prediction-autonomous-vehicles\\models\\r18_128_best.pt",
+ "step": 57500,
+ "in_training_val_loss": 14.499776159524918,
+ "vector_history": false,
+ "zarr_key": "scenes/validate.zarr",
+ "protocol": "l5kit chop_dataset protocol: frame start+99 of every scene, agents_mask/0.5[:,1] >= 10 future frames, 3 modes x 50 steps; metrics from l5kit.evaluation.metrics in float64",
+ "n_scenes": 16220,
+ "n_agents_selected": 94694,
+ "n_agents": 94694,
+ "nll_mean": 35.95711709981558,
+ "nll_median": 2.773789798721488,
+ "min_ade": 0.4505411535949714,
+ "min_fde": 0.7816685121646917,
+ "torch_nll_mean": 35.95711716919345,
+ "amp": "fp16",
+ "wall_time_s": 1110.9
+}
