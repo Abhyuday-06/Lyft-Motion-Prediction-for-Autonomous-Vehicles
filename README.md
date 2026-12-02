@@ -202,10 +202,35 @@ Measured from the saved training histories in `models/`. Validation loss is the 
 |---|---|---|---:|---:|---:|---:|
 | `r18_128` | ResNet-18 | 128x128 | 60,000 | 14.89 | 14.50 (step 57,500) | 14.58 |
 | `r18_224` | ResNet-18 | 224x224 | 5,000 (stopped early) | 57.16 | 48.65 | 48.65 |
+| `r18v_128` (`--vector-history`) | ResNet-18 + history MLP | 128x128 | 60,000 | 15.39 | 13.84 (step 52,500) | 14.29 |
 
-The 128px run is the only one trained to convergence on this schedule. The 224px run was stopped after 5,000 steps, so the two rows are not a like-for-like comparison.
+The 128px run is the only baseline trained to convergence on this schedule. The 224px run was stopped after 5,000 steps, so those rows are not a like-for-like comparison. `r18v_128` uses the same schedule and validation agents as `r18_128`: val NLL 14.50 → 13.84 (-4.5%) under this in-training protocol (source: `reports/r18_128_history.json`, `reports/r18v_128_history.json`).
+
+### Kinematic-history branch
+
+`--vector-history` adds a small MLP over the agent's exact past positions, yaws, availabilities and extent (47 values). Its output is concatenated with the ResNet features before a linear head. Without the flag the model and checkpoints are unchanged.
+
+### Evaluation (competition protocol)
+
+```bash
+python src/evaluate.py --data-root data/ --checkpoint models/r18_128_best.pt --out reports/r18_128_eval.json
+```
+
+Frame 99 of every validation scene, agents with at least 10 future frames (94,694 agents in 16,220 scenes), l5kit metrics in float64. Tests: `python -m unittest discover -s tests`.
+
+| Run | NLL mean | NLL median | minADE | minFDE | Torch NLL mean |
+|---|---:|---:|---:|---:|---:|
+| `r18_128` | 35.96 | 2.77 | 0.451 | 0.782 | 35.96 |
+| `r18v_128` | 21404 | 3.07 | 2.720 | 2.130 | 7746 |
+
+Source: `reports/r18_128_eval.json`, `reports/r18v_128_eval.json`. **On this protocol the fused model is worse than the baseline**, despite the better in-training NLL. The mean is dominated by a few agents with very large errors (the l5kit and torch NLL means disagree by almost 3x, which only happens with huge errors), and the median is also higher. Re-running 3,000 agents on CPU in fp32 gave the same pattern (NLL mean 22367, median 3.29), so fp16 is not the cause. The cause has not been investigated; one untested hypothesis is that the unbounded history inputs extrapolate badly for some agents, which the raster-only baseline does not suffer from. Treat the fused model as not validated.
+
+### Submission frame fix
+
+`src/predict.py` previously wrote agent-frame coordinates; l5kit's ground truth is world-frame offsets. It now converts with `agent_to_world_offsets`. Local NLL is unaffected.
 
 Not yet done:
-- No Kaggle leaderboard score is recorded. The Kaggle inference kernel (`kmeta/`) failed on its last run because the weights dataset was not attached.
-- No min-ADE / min-FDE or per-agent-type breakdown has been computed.
+- No Kaggle leaderboard score is recorded. The Kaggle inference kernel (`kmeta/`) failed on its last run because the weights dataset was not attached. No new submission was made.
+- ~~No min-ADE / min-FDE~~ now computed (table above). No per-agent-type breakdown yet.
+- The fused model's competition-protocol outliers are not explained.
 - ResNet-34/50 are supported by `src/model.py` but were not trained.
